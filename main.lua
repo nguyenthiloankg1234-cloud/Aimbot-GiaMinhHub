@@ -1,4 +1,4 @@
--- [Gia-Minh-Hub - Advanced Control (Full Features + Dynamic Box & Highlight ESP)]
+-- [Gia-Minh-Hub - Ultimate Universal Control (Dynamic POV-Linked AimRange)]
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 if genv.AsiaEpex_Cleanup then pcall(genv.AsiaEpex_Cleanup) end
 
@@ -10,15 +10,16 @@ local Camera = workspace.CurrentCamera
 
 local State = { 
     AimEnabled = false, 
-    AimRange = 50, 
-    POVSize = 100, 
+    POVSize = 100,       -- Bán kính vòng tròn POV
+    POV_OffsetX = 0,     -- Tinh chỉnh ngang tâm
+    POV_OffsetY = 0,     -- Tinh chỉnh dọc tâm
     WallCheck = false,
     ShowPOV = false, 
     ESP_Enabled = false, 
     ESP_DotSize = 6,
     ESP_NameEnabled = false,
-    HighlightESP = false, -- Ảnh 1: Viền người chơi
-    BoxESP = false         -- Ảnh 2: Hộp bao quanh
+    HighlightESP = false, 
+    BoxESP = false         
 }
 
 local ESP_Dots = {} 
@@ -27,7 +28,9 @@ local ESP_Boxes = {}
 local Highlights = {}
 
 local povCircle = Drawing.new("Circle")
-povCircle.Thickness = 1.5; povCircle.Filled = false; povCircle.Color = Color3.fromRGB(255, 255, 255)
+povCircle.Thickness = 1.5 
+povCircle.Filled = false 
+povCircle.Color = Color3.fromRGB(255, 255, 255)
 
 genv.AsiaEpex_Cleanup = function()
     pcall(function() povCircle:Remove() end)
@@ -42,20 +45,37 @@ genv.AsiaEpex_Cleanup = function()
     genv.AsiaEpex_Cleanup = nil
 end
 
+local function GetTargetModel(p)
+    if not p.Character then return nil end
+    local humanoid = p.Character:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.SeatPart then
+        local seat = humanoid.SeatPart
+        local model = seat:FindFirstAncestorOfClass("Model")
+        if model and model ~= workspace then
+            return model
+        end
+    end
+    return p.Character
+end
+
 RunService.RenderStepped:Connect(function()
     local inset = GuiService:GetGuiInset()
     local viewportSize = Camera.ViewportSize
-    local screenCenter = Vector2.new(viewportSize.X / 2, (viewportSize.Y - inset.Y) / 2 + inset.Y)
     
-    -- [POV CIRCLE]
+    local baseCenter = Vector2.new(viewportSize.X / 2, (viewportSize.Y - inset.Y) / 2 + inset.Y)
+    local screenCenter = baseCenter + Vector2.new(State.POV_OffsetX, State.POV_OffsetY)
+    
+    -- [POV CIRCLE LOGIC]
     povCircle.Position = screenCenter
     povCircle.Radius = State.POVSize
     povCircle.Visible = State.ShowPOV
 
-    -- [AIMBOT]
+    -- [AIMBOT LOGIC - TỰ ĐỘNG MỞ RỘNG THEO KÍCH THƯỚC POV]
     if State.AimEnabled then
         local target = nil
-        local closestMag = State.AimRange 
+        -- Lấy trực tiếp bán kính POV làm phạm vi aim (đảm bảo ai trong vòng tròn POV đều bị aim)
+        local closestMag = State.POVSize 
+        
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
                 local headPart = p.Character.Head
@@ -80,10 +100,9 @@ RunService.RenderStepped:Connect(function()
         if target then Camera.CFrame = CFrame.new(Camera.CFrame.Position, target) end
     end
 
-    -- [PLAYERS ESP LOOP]
+    -- [PLAYERS ESP & HIGHLIGHT LOOP]
     for _, p in ipairs(Players:GetPlayers()) do
         if p == LocalPlayer or not p.Character or not p.Character:FindFirstChild("Head") or not p.Character:FindFirstChild("HumanoidRootPart") then
-            -- Cleanup khi player chết hoặc rời đi
             if ESP_Dots[p] then ESP_Dots[p].Visible = false end
             if ESP_Names[p] then ESP_Names[p].Visible = false end
             if ESP_Boxes[p] then ESP_Boxes[p].Visible = false end
@@ -95,17 +114,25 @@ RunService.RenderStepped:Connect(function()
         local head = character.Head
         local rootPart = character.HumanoidRootPart
 
-        -- 1. HIGHLIGHT ESP (Ảnh 1)
+        -- 1. HIGHLIGHT ESP
         if State.HighlightESP then
-            if not Highlights[p] then
-                local h = Instance.new("Highlight")
-                h.FillTransparency = 1
-                h.OutlineTransparency = 0
-                h.OutlineColor = Color3.fromRGB(0, 255, 255)
-                h.Parent = character
-                Highlights[p] = h
+            local targetModel = GetTargetModel(p)
+            if targetModel then
+                if Highlights[p] and Highlights[p].Parent ~= targetModel then
+                    Highlights[p]:Destroy()
+                    Highlights[p] = nil
+                end
+                
+                if not Highlights[p] then
+                    local h = Instance.new("Highlight")
+                    h.FillTransparency = 1
+                    h.OutlineTransparency = 0
+                    h.OutlineColor = Color3.fromRGB(255, 0, 0)
+                    h.Parent = targetModel
+                    Highlights[p] = h
+                end
+                Highlights[p].Enabled = true
             end
-            Highlights[p].Enabled = true
         else
             if Highlights[p] then Highlights[p].Enabled = false end
         end
@@ -143,7 +170,7 @@ RunService.RenderStepped:Connect(function()
             if ESP_Names[p] then ESP_Names[p].Visible = false end
         end
 
-        -- 4. BOX ESP (Ảnh 2 - Tự động co giãn theo khoảng cách)
+        -- 4. BOX ESP
         if State.BoxESP then
             if not ESP_Boxes[p] then
                 local b = Drawing.new("Square")
@@ -178,14 +205,15 @@ if success then
     local TabCombat = Window:CreateTab("Combat", "crosshair")
     TabCombat:CreateToggle({Name = "Aimbot Enable", CurrentValue = false, Callback = function(v) State.AimEnabled = v end})
     TabCombat:CreateToggle({Name = "Wall Check", CurrentValue = false, Callback = function(v) State.WallCheck = v end})
-    TabCombat:CreateSlider({Name = "Aim Range", Range = {0, 500}, Increment = 5, CurrentValue = 50, Callback = function(v) State.AimRange = v end})
     
     local TabPOV = Window:CreateTab("POV Settings", "circle")
     TabPOV:CreateToggle({Name = "Show POV", CurrentValue = false, Callback = function(v) State.ShowPOV = v end})
-    TabPOV:CreateSlider({Name = "POV Size", Range = {0, 500}, Increment = 5, CurrentValue = 100, Callback = function(v) State.POVSize = v end})
+    TabPOV:CreateSlider({Name = "POV Size (Tự động mở rộng Aim)", Range = {10, 400}, Increment = 5, CurrentValue = 100, Callback = function(v) State.POVSize = v end})
+    TabPOV:CreateSlider({Name = "POV Offset X (Ngang)", Range = {-200, 200}, Increment = 2, CurrentValue = 0, Callback = function(v) State.POV_OffsetX = v end})
+    TabPOV:CreateSlider({Name = "POV Offset Y (Dọc)", Range = {-200, 200}, Increment = 2, CurrentValue = 0, Callback = function(v) State.POV_OffsetY = v end})
     
     local TabESP = Window:CreateTab("Visuals", "eye")
-    TabESP:CreateToggle({Name = "Highlight ESP (Viền)", CurrentValue = false, Callback = function(v) State.HighlightESP = v end})
+    TabESP:CreateToggle({Name = "Universal Highlight (Viền Mọi Trạng Thái)", CurrentValue = false, Callback = function(v) State.HighlightESP = v end})
     TabESP:CreateToggle({Name = "Box ESP (Hộp)", CurrentValue = false, Callback = function(v) State.BoxESP = v end})
     TabESP:CreateToggle({Name = "Enable Dot ESP", CurrentValue = false, Callback = function(v) State.ESP_Enabled = v end})
     TabESP:CreateSlider({Name = "Dot Size", Range = {2, 15}, Increment = 1, CurrentValue = 6, Callback = function(v) State.ESP_DotSize = v end})
